@@ -1,0 +1,20 @@
+[build-system]
+requires = ["setuptools==84.2.1"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "settings-migrator"
+version = "0.1.0"
+description = "Migrate local notification settings to a canonical YAML document."
+readme = "README.md"
+requires-python = ">=3.12,<3.13"
+dependencies = ["PyYAML==6.0.3"]
+
+[project.optional-dependencies]
+test = ["pytest==8.4.2"]
+
+[project.scripts]
+settings-migrator = "settings_migrator:main"
+
+[tool.setuptools]
+py-modules = ["settings_migrator"]

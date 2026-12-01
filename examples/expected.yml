@@ -1,0 +1,3 @@
+notifications:
+  email: reader@example.org
+  enabled: true
