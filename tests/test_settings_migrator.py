@@ -20,19 +20,15 @@ def run_cli(path):
     )
 
 
-def test_demo_round_trip(tmp_path):
-    """Match the demo output, preserve the source, and emit the same bytes twice."""
-    legacy = PROJECT / "examples/legacy.yml"
-    original = legacy.read_bytes()
-    expected = (PROJECT / "examples/expected.yml").read_bytes()
-
-    first = run_cli(legacy)
+def assert_round_trip(source, migrated, expected):
+    """Check canonical output and file preservation through two CLI passes."""
+    original = source.read_bytes()
+    first = run_cli(source)
     assert first.returncode == 0, first.stderr
     assert first.stdout == expected
     assert first.stderr == b""
-    assert legacy.read_bytes() == original
+    assert source.read_bytes() == original
 
-    migrated = tmp_path / "migrated.yml"
     migrated.write_bytes(first.stdout)
     second = run_cli(migrated)
     assert second.returncode == 0, second.stderr
@@ -41,21 +37,19 @@ def test_demo_round_trip(tmp_path):
     assert migrated.read_bytes() == first.stdout
 
 
+def test_demo_round_trip(tmp_path):
+    """Match the demo output, preserve the source, and emit the same bytes twice."""
+    legacy = PROJECT / "examples/legacy.yml"
+    expected = (PROJECT / "examples/expected.yml").read_bytes()
+    assert_round_trip(legacy, tmp_path / "migrated.yml", expected)
+
+
 def test_explicit_false_survives_both_passes(tmp_path):
     """Preserve a legacy opt-out when it moves to the nested form."""
     legacy = tmp_path / "opt-out.yml"
     legacy.write_bytes(b"enabled: false\nemail: reader@example.org\n")
     expected = b"notifications:\n  email: reader@example.org\n  enabled: false\n"
-
-    first = run_cli(legacy)
-    assert first.returncode == 0, first.stderr
-    assert first.stdout == expected
-
-    migrated = tmp_path / "migrated.yml"
-    migrated.write_bytes(first.stdout)
-    second = run_cli(migrated)
-    assert second.returncode == 0, second.stderr
-    assert second.stdout == expected
+    assert_round_trip(legacy, tmp_path / "migrated.yml", expected)
 
 
 def test_current_form_defaults_missing_enabled(tmp_path):
@@ -71,26 +65,70 @@ def test_current_form_defaults_missing_enabled(tmp_path):
 @pytest.mark.parametrize(
     ("content", "message"),
     [
-        (b"", b"settings mapping"),
-        (b"email: [unterminated\n", b"invalid settings YAML"),
-        (b"email: first\n---\nemail: second\n", b"single document"),
-        (b"email: first\nemail: second\n", b"Duplicate YAML key"),
-        (b"notifications: {email: x, enabled: false, 'enabled': true}\n", b"Duplicate YAML key"),
-        (b"notifications: {email: x}\nnotifications: {email: y}\n", b"Duplicate YAML key"),
-        (b"email: x\nnotifications: {email: y}\n", b"root must contain only notifications"),
-        (b"email: x\nother: y\n", b"only email and optional enabled"),
-        (b"notifications: {email: x, other: y}\n", b"only email and optional enabled"),
-        (b"42: x\n", b"keys must be strings"),
-        (b"<<: {email: x}\n", b"keys must be strings"),
-        (b"notifications: false\n", b"notifications must be a mapping"),
-        (b"enabled: true\n", b"email must be a non-empty string"),
-        (b"email: ''\n", b"email must be a non-empty string"),
-        (b"email: true\n", b"email must be a non-empty string"),
-        (b"email: x\nenabled: 'false'\n", b"enabled must be a YAML boolean"),
-        (b"email: x\nenabled: 0\n", b"settings YAML"),
-        (b"email: x\nenabled: null\n", b"settings YAML"),
-        (b"email: x\nenabled: !!bool maybe\n", b"Invalid YAML boolean"),
-        (b"email: \xff\n", b"cannot read"),
+        pytest.param(b"", b"settings mapping", id="empty-document"),
+        pytest.param(
+            b"email: [unterminated\n",
+            b"invalid settings YAML",
+            id="unterminated-sequence",
+        ),
+        pytest.param(
+            b"email: first\n---\nemail: second\n",
+            b"single document",
+            id="multiple-documents",
+        ),
+        pytest.param(
+            b"email: first\nemail: second\n",
+            b"Duplicate YAML key",
+            id="duplicate-legacy-key",
+        ),
+        pytest.param(
+            b"notifications: {email: x, enabled: false, 'enabled': true}\n",
+            b"Duplicate YAML key",
+            id="duplicate-nested-key",
+        ),
+        pytest.param(
+            b"notifications: {email: x}\nnotifications: {email: y}\n",
+            b"Duplicate YAML key",
+            id="duplicate-notifications",
+        ),
+        pytest.param(
+            b"email: x\nnotifications: {email: y}\n",
+            b"root must contain only notifications",
+            id="mixed-schemas",
+        ),
+        pytest.param(
+            b"email: x\nother: y\n",
+            b"only email and optional enabled",
+            id="extra-legacy-setting",
+        ),
+        pytest.param(
+            b"notifications: {email: x, other: y}\n",
+            b"only email and optional enabled",
+            id="extra-nested-setting",
+        ),
+        pytest.param(b"42: x\n", b"keys must be strings", id="numeric-key"),
+        pytest.param(b"<<: {email: x}\n", b"keys must be strings", id="merge-key"),
+        pytest.param(
+            b"notifications: false\n",
+            b"notifications must be a mapping",
+            id="notifications-scalar",
+        ),
+        pytest.param(b"enabled: true\n", b"email must be a non-empty string", id="missing-email"),
+        pytest.param(b"email: ''\n", b"email must be a non-empty string", id="empty-email"),
+        pytest.param(b"email: true\n", b"email must be a non-empty string", id="boolean-email"),
+        pytest.param(
+            b"email: x\nenabled: 'false'\n",
+            b"enabled must be a YAML boolean",
+            id="quoted-boolean",
+        ),
+        pytest.param(b"email: x\nenabled: 0\n", b"settings YAML", id="numeric-enabled"),
+        pytest.param(b"email: x\nenabled: null\n", b"settings YAML", id="null-enabled"),
+        pytest.param(
+            b"email: x\nenabled: !!bool maybe\n",
+            b"Invalid YAML boolean",
+            id="invalid-explicit-boolean",
+        ),
+        pytest.param(b"email: \xff\n", b"cannot read", id="invalid-utf8"),
     ],
 )
 def test_invalid_input_emits_only_diagnostics(tmp_path, content, message):

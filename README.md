@@ -45,7 +45,7 @@ to a settings file.
 
 The [migration code](settings_migrator.py) defaults `enabled` to `true` only
 when the key is absent. This preserves an explicit `false` as a user's opt-out.
-The [opt-out regression test](tests/test_settings_migrator.py#L44) checks this
+The [opt-out regression test](tests/test_settings_migrator.py#L47) checks this
 through both passes.
 
 ## Run the tests

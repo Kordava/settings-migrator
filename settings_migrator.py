@@ -18,6 +18,7 @@ class SettingsLoader(yaml.SafeLoader):
     def construct_object(self, node, deep=False):
         """Construct only values supported by the settings schema."""
         if node.tag == _BOOLEAN_TAG:
+            # PyYAML raises KeyError for unrecognized values tagged !!bool.
             spelling = self.construct_scalar(node).lower()
             value = self.bool_values.get(spelling)
             if value is None:
@@ -32,20 +33,18 @@ class SettingsLoader(yaml.SafeLoader):
         if not isinstance(node, yaml.MappingNode):
             raise ValueError("Expected a YAML mapping")
 
-        entries = []
-        seen = set()
+        value_nodes_by_key = {}
         for key_node, value_node in node.value:
             if key_node.tag != _STRING_TAG:
                 raise ValueError("Settings keys must be strings")
             key = self.construct_scalar(key_node)
-            if key in seen:
+            if key in value_nodes_by_key:
                 raise ValueError(f"Duplicate YAML key {key!r}")
-            seen.add(key)
-            entries.append((key, value_node))
+            value_nodes_by_key[key] = value_node
 
         return {
             key: self.construct_object(value_node, deep=deep)
-            for key, value_node in entries
+            for key, value_node in value_nodes_by_key.items()
         }
 
 
